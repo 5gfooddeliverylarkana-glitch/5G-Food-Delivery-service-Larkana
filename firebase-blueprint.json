@@ -1,0 +1,151 @@
+{
+  "entities": {
+    "Order": {
+      "title": "Order",
+      "description": "Concierge shopping and food delivery order with customer request, admin multi-shop itemized billing, customer GPS/manual location, privacy-isolated rider ID, and active live rider GPS.",
+      "type": "object",
+      "properties": {
+        "orderNumber": { "type": "string" },
+        "customerId": { "type": "string" },
+        "customerEmail": { "type": "string" },
+        "customerName": { "type": "string" },
+        "customerPhone": { "type": "string" },
+        "itemsSummary": { "type": "string" },
+        "orderDescription": { "type": "string" },
+        "quantity": { "type": "integer" },
+        "billItems": { "type": "array" },
+        "billConfirmed": { "type": "boolean" },
+        "itemsAmountPkr": { "type": "integer" },
+        "deliveryChargePkr": { "type": "integer" },
+        "totalAmountPkr": { "type": "integer" },
+        "paymentMethod": { "type": "string" },
+        "paymentStatus": { "type": "string", "enum": ["COD", "PENDING_VERIFICATION", "VERIFIED", "REJECTED"] },
+        "transactionId": { "type": "string" },
+        "paymentProofBase64": { "type": "string" },
+        "deliveryAddress": { "type": "string" },
+        "customerLat": { "type": "number" },
+        "customerLng": { "type": "number" },
+        "locationSource": { "type": "string", "enum": ["GPS", "MANUAL"] },
+        "status": { "type": "string", "enum": ["PENDING", "ASSIGNED", "ACCEPTED", "PICKED_UP", "DELIVERED", "CANCELLED"] },
+        "shoppingStatus": { "type": "string", "enum": ["NOT_STARTED", "SHOPPING", "ITEMS_PURCHASED", "COMPLETED"] },
+        "assignedRiderId": { "type": "string" },
+        "assignedRiderUid": { "type": "string" },
+        "riderLat": { "type": "number" },
+        "riderLng": { "type": "number" },
+        "riderLocationUpdatedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "orderNumber", "customerId", "customerEmail", "customerName", "customerPhone",
+        "itemsSummary", "orderDescription", "quantity", "billItems", "billConfirmed",
+        "itemsAmountPkr", "deliveryChargePkr", "totalAmountPkr", "paymentMethod", "paymentStatus",
+        "transactionId", "paymentProofBase64", "deliveryAddress", "customerLat", "customerLng",
+        "locationSource", "status", "shoppingStatus", "assignedRiderId", "assignedRiderUid",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "Rider": {
+      "title": "Rider",
+      "description": "Delivery rider profile created and managed exclusively by Admin. Private from customers.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "email": { "type": "string" },
+        "vehicleInfo": { "type": "string" },
+        "active": { "type": "boolean" },
+        "sharingLocation": { "type": "boolean" },
+        "uid": { "type": "string" },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "locationUpdatedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "name", "phone", "email", "vehicleInfo", "active",
+        "sharingLocation", "uid", "createdAt", "updatedAt"
+      ]
+    },
+    "RiderDispatch": {
+      "title": "RiderDispatch",
+      "description": "Private order assignment record under a rider profile so riders receive assigned orders without exposing rider PII on /orders.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string" },
+        "riderId": { "type": "string" },
+        "riderEmail": { "type": "string" },
+        "orderNumber": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "riderId", "riderEmail", "orderNumber", "createdAt", "updatedAt"]
+    },
+    "RiderUserLink": {
+      "title": "RiderUserLink",
+      "description": "Verified mapping from rider Firebase Auth UID to Admin-provisioned rider document.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "riderId": { "type": "string" },
+        "email": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "riderId", "email", "createdAt", "updatedAt"]
+    },
+    "AppSettings": {
+      "title": "AppSettings",
+      "description": "Business delivery charges and manual payment methods managed by Admin.",
+      "type": "object",
+      "properties": {
+        "deliveryChargePkr": { "type": "integer" },
+        "expressNote": { "type": "string" },
+        "whatsappNumber": { "type": "string" },
+        "paymentMethods": { "type": "array" },
+        "updatedBy": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["deliveryChargePkr", "expressNote", "whatsappNumber", "paymentMethods", "updatedBy", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Authorized admin UID added only by existing admins.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "addedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "addedBy", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Customer shopping/delivery orders with multi-shop itemized billing, customer GPS pin, and live active rider GPS (zero rider PII)"
+    },
+    "/riders/{riderId}": {
+      "schema": { "$ref": "#/entities/Rider" },
+      "description": "Admin-managed delivery riders and live fleet GPS locations (private from customers)"
+    },
+    "/riders/{riderId}/dispatches/{orderId}": {
+      "schema": { "$ref": "#/entities/RiderDispatch" },
+      "description": "Private order assignment pointers for each rider"
+    },
+    "/rider_users/{uid}": {
+      "schema": { "$ref": "#/entities/RiderUserLink" },
+      "description": "UID-to-Rider verification link claimed on rider sign-in"
+    },
+    "/settings/{configId}": {
+      "schema": { "$ref": "#/entities/AppSettings" },
+      "description": "Delivery charges and payment methods configuration"
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Authorized admin user records"
+    }
+  }
+}

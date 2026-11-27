@@ -1,0 +1,406 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HELPERS ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() &&
+             request.auth.token.email_verified == true &&
+             request.auth.token.email is string;
+    }
+
+    function userEmailLower() {
+      return request.auth.token.email.lower();
+    }
+
+    function isBootstrappedAdmin() {
+      return isEmailVerified() && userEmailLower() == 'muhammadmaazdasti@gmail.com';
+    }
+
+    function isAdminDoc() {
+      return isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || isAdminDoc();
+    }
+
+    function isAdminList() {
+      return isBootstrappedAdmin();
+    }
+
+    function isActiveRiderForOrder(riderId) {
+      return isEmailVerified() &&
+             riderId != '' &&
+             exists(/databases/$(database)/documents/rider_users/$(request.auth.uid)) &&
+             get(/databases/$(database)/documents/rider_users/$(request.auth.uid)).data.riderId == riderId &&
+             exists(/databases/$(database)/documents/riders/$(riderId)) &&
+             get(/databases/$(database)/documents/riders/$(riderId)).data.active == true &&
+             get(/databases/$(database)/documents/riders/$(riderId)).data.email == userEmailLower();
+    }
+
+    // --- VALIDATION HELPERS ---
+    function isValidOrderStatus(s) {
+      return s in ['PENDING', 'ASSIGNED', 'ACCEPTED', 'PICKED_UP', 'DELIVERED', 'CANCELLED'];
+    }
+
+    function isValidShoppingStatus(s) {
+      return s in ['NOT_STARTED', 'SHOPPING', 'ITEMS_PURCHASED', 'COMPLETED'];
+    }
+
+    function isValidPaymentStatus(s) {
+      return s in ['COD', 'PENDING_VERIFICATION', 'VERIFIED', 'REJECTED'];
+    }
+
+    function isValidLocationSource(s) {
+      return s in ['GPS', 'MANUAL'];
+    }
+
+    function isValidOrder(data) {
+      return data.orderNumber is string && data.orderNumber.size() >= 4 && data.orderNumber.size() <= 24 &&
+             data.customerId is string && data.customerId.size() >= 1 && data.customerId.size() <= 128 &&
+             data.customerEmail is string && data.customerEmail.size() <= 120 &&
+             data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 80 &&
+             data.customerPhone is string && data.customerPhone.size() >= 7 && data.customerPhone.size() <= 20 &&
+             data.itemsSummary is string && data.itemsSummary.size() >= 2 && data.itemsSummary.size() <= 1500 &&
+             data.orderDescription is string && data.orderDescription.size() <= 500 &&
+             data.quantity is int && data.quantity >= 1 && data.quantity <= 100 &&
+             data.billItems is list && data.billItems.size() <= 40 &&
+             (data.billItems.size() == 0 || data.billItems[0] is map) &&
+             data.billConfirmed is bool &&
+             data.itemsAmountPkr is int && data.itemsAmountPkr >= 0 && data.itemsAmountPkr <= 500000 &&
+             data.deliveryChargePkr is int && data.deliveryChargePkr >= 0 && data.deliveryChargePkr <= 5000 &&
+             data.totalAmountPkr is int && data.totalAmountPkr == data.itemsAmountPkr + data.deliveryChargePkr &&
+             data.paymentMethod is string && data.paymentMethod.size() <= 80 &&
+             data.paymentStatus in ['COD', 'PENDING_VERIFICATION', 'VERIFIED', 'REJECTED'] &&
+             data.transactionId is string && data.transactionId.size() <= 80 &&
+             data.paymentProofBase64 is string && data.paymentProofBase64.size() <= 160000 &&
+             data.deliveryAddress is string && data.deliveryAddress.size() >= 4 && data.deliveryAddress.size() <= 300 &&
+             data.customerLat is number && data.customerLat >= -90.0 && data.customerLat <= 90.0 &&
+             data.customerLng is number && data.customerLng >= -180.0 && data.customerLng <= 180.0 &&
+             data.locationSource in ['GPS', 'MANUAL'] &&
+             data.status in ['PENDING', 'ASSIGNED', 'ACCEPTED', 'PICKED_UP', 'DELIVERED', 'CANCELLED'] &&
+             data.shoppingStatus in ['NOT_STARTED', 'SHOPPING', 'ITEMS_PURCHASED', 'COMPLETED'] &&
+             data.assignedRiderId is string && data.assignedRiderId.size() <= 128 &&
+             data.assignedRiderUid is string && data.assignedRiderUid.size() <= 128 &&
+             (!('riderLat' in data) || (data.riderLat is number && data.riderLat >= -90.0 && data.riderLat <= 90.0)) &&
+             (!('riderLng' in data) || (data.riderLng is number && data.riderLng >= -180.0 && data.riderLng <= 180.0)) &&
+             (!('riderLocationUpdatedAt' in data) || (data.riderLocationUpdatedAt is timestamp && data.riderLocationUpdatedAt <= request.time)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidRider(data) {
+      return data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+             data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 20 &&
+             data.email is string && data.email.size() >= 5 && data.email.size() <= 120 &&
+             data.vehicleInfo is string && data.vehicleInfo.size() <= 80 &&
+             data.active is bool &&
+             data.sharingLocation is bool &&
+             data.uid is string && data.uid.size() <= 128 &&
+             (!('lat' in data) || (data.lat is number && data.lat >= -90.0 && data.lat <= 90.0)) &&
+             (!('lng' in data) || (data.lng is number && data.lng >= -180.0 && data.lng <= 180.0)) &&
+             (!('locationUpdatedAt' in data) || (data.locationUpdatedAt is timestamp && data.locationUpdatedAt <= request.time)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidRiderDispatch(data, riderId, orderId) {
+      return data.orderId is string && data.orderId == orderId &&
+             data.riderId is string && data.riderId == riderId &&
+             data.riderEmail is string && data.riderEmail.size() >= 5 && data.riderEmail.size() <= 120 &&
+             data.orderNumber is string && data.orderNumber.size() >= 4 && data.orderNumber.size() <= 24 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidRiderUser(data) {
+      return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+             data.riderId is string && isValidId(data.riderId) &&
+             data.email is string && data.email.size() >= 5 && data.email.size() <= 120 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSettings(data) {
+      return data.deliveryChargePkr is int && data.deliveryChargePkr >= 0 && data.deliveryChargePkr <= 5000 &&
+             data.expressNote is string && data.expressNote.size() <= 200 &&
+             data.whatsappNumber is string && data.whatsappNumber.size() >= 7 && data.whatsappNumber.size() <= 20 &&
+             data.paymentMethods is list && data.paymentMethods.size() >= 1 && data.paymentMethods.size() <= 10 &&
+             data.paymentMethods[0] is string &&
+             data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAdmin(data) {
+      return data.uid is string && isValidId(data.uid) &&
+             data.email is string && data.email.size() >= 5 && data.email.size() <= 120 &&
+             data.addedBy is string && data.addedBy.size() >= 1 && data.addedBy.size() <= 128 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isRiderOrderTransition(data, prev) {
+      return isActiveRiderForOrder(prev.assignedRiderId) &&
+             prev.status != 'DELIVERED' &&
+             prev.status != 'CANCELLED' &&
+             data.paymentStatus == prev.paymentStatus &&
+             (
+               (prev.status == 'ASSIGNED' &&
+                data.status == 'ACCEPTED' &&
+                data.diff(prev).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+               (prev.status == 'ACCEPTED' &&
+                data.status == 'ACCEPTED' &&
+                data.shoppingStatus in ['SHOPPING', 'ITEMS_PURCHASED'] &&
+                data.diff(prev).affectedKeys().hasOnly(['shoppingStatus', 'updatedAt'])) ||
+               (prev.status == 'ACCEPTED' &&
+                data.status == 'PICKED_UP' &&
+                data.shoppingStatus == 'ITEMS_PURCHASED' &&
+                data.diff(prev).affectedKeys().hasOnly(['status', 'shoppingStatus', 'updatedAt'])) ||
+               (prev.status == 'PICKED_UP' &&
+                data.status == 'DELIVERED' &&
+                data.shoppingStatus == 'COMPLETED' &&
+                data.diff(prev).affectedKeys().hasOnly(['status', 'shoppingStatus', 'updatedAt'])) ||
+               ((prev.status == 'ACCEPTED' || prev.status == 'PICKED_UP') &&
+                data.status == prev.status &&
+                data.diff(prev).affectedKeys().hasOnly(['riderLat', 'riderLng', 'riderLocationUpdatedAt', 'updatedAt']))
+             );
+    }
+
+    function isCustomerOrderUpdate(data, prev) {
+      return prev.customerId == request.auth.uid &&
+             (
+               (prev.status == 'PENDING' &&
+                data.status == 'CANCELLED' &&
+                data.paymentStatus == prev.paymentStatus &&
+                data.diff(prev).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+               (prev.status != 'DELIVERED' &&
+                prev.status != 'CANCELLED' &&
+                prev.billConfirmed == true &&
+                prev.paymentStatus != 'VERIFIED' &&
+                (
+                  (data.paymentMethod == 'Cash on Delivery' && data.paymentStatus == 'COD') ||
+                  (data.paymentMethod == 'Online Payment - Easypaisa' &&
+                   data.paymentStatus == 'PENDING_VERIFICATION' &&
+                   data.transactionId.size() >= 4)
+                ) &&
+                data.diff(prev).affectedKeys().hasOnly(['paymentMethod', 'paymentStatus', 'transactionId', 'paymentProofBase64', 'updatedAt']))
+             );
+    }
+
+    // --- COLLECTIONS ---
+
+    match /orders/{orderId} {
+      // Customer can read their own order (contains zero rider personal name/phone/email);
+      // Assigned active rider can get assigned orders; Admin can read all.
+      allow get: if isValidId(orderId) && isSignedIn() && (
+        isAdmin() ||
+        existing().customerId == request.auth.uid ||
+        isActiveRiderForOrder(existing().assignedRiderId)
+      );
+
+      allow list: if isSignedIn() && (
+        isAdminList() ||
+        resource.data.customerId == request.auth.uid ||
+        resource.data.assignedRiderUid == request.auth.uid
+      );
+
+      allow create: if isSignedIn() &&
+        isValidId(orderId) &&
+        isValidOrder(request.resource.data) &&
+        request.resource.data.customerId == request.auth.uid &&
+        request.resource.data.status == 'PENDING' &&
+        request.resource.data.shoppingStatus == 'NOT_STARTED' &&
+        request.resource.data.billConfirmed == false &&
+        request.resource.data.billItems.size() == 0 &&
+        request.resource.data.itemsAmountPkr == 0 &&
+        request.resource.data.assignedRiderId == '' &&
+        request.resource.data.assignedRiderUid == '' &&
+        !('riderLat' in request.resource.data) &&
+        !('riderLng' in request.resource.data) &&
+        !('riderLocationUpdatedAt' in request.resource.data) &&
+        (
+          (request.resource.data.paymentMethod == 'Cash on Delivery' &&
+           request.resource.data.paymentStatus == 'COD') ||
+          (request.resource.data.paymentMethod == 'Online Payment - Easypaisa' &&
+           request.resource.data.paymentStatus == 'PENDING_VERIFICATION')
+        ) &&
+        (
+          !exists(/databases/$(database)/documents/settings/config) ||
+          request.resource.data.deliveryChargePkr == get(/databases/$(database)/documents/settings/config).data.deliveryChargePkr
+        ) &&
+        request.resource.data.keys().hasAll([
+          'orderNumber', 'customerId', 'customerEmail', 'customerName', 'customerPhone',
+          'itemsSummary', 'orderDescription', 'quantity', 'billItems', 'billConfirmed',
+          'itemsAmountPkr', 'deliveryChargePkr', 'totalAmountPkr', 'paymentMethod', 'paymentStatus',
+          'transactionId', 'paymentProofBase64', 'deliveryAddress',
+          'customerLat', 'customerLng', 'locationSource', 'status', 'shoppingStatus',
+          'assignedRiderId', 'assignedRiderUid', 'createdAt', 'updatedAt'
+        ]) &&
+        request.resource.data.keys().hasOnly([
+          'orderNumber', 'customerId', 'customerEmail', 'customerName', 'customerPhone',
+          'itemsSummary', 'orderDescription', 'quantity', 'billItems', 'billConfirmed',
+          'itemsAmountPkr', 'deliveryChargePkr', 'totalAmountPkr', 'paymentMethod', 'paymentStatus',
+          'transactionId', 'paymentProofBase64', 'deliveryAddress',
+          'customerLat', 'customerLng', 'locationSource', 'status', 'shoppingStatus',
+          'assignedRiderId', 'assignedRiderUid', 'createdAt', 'updatedAt'
+        ]);
+
+      allow update: if isSignedIn() &&
+        isValidId(orderId) &&
+        isValidOrder(request.resource.data) &&
+        request.resource.data.customerId == resource.data.customerId &&
+        request.resource.data.orderNumber == resource.data.orderNumber &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        (
+          isAdmin() ||
+          isRiderOrderTransition(request.resource.data, resource.data) ||
+          isCustomerOrderUpdate(request.resource.data, resource.data)
+        );
+
+      allow delete: if isAdmin() && isValidId(orderId);
+    }
+
+    match /riders/{riderId} {
+      // Strictly private: ONLY Admin or that verified Rider can read rider PII (name, phone, email). Customers NEVER have access.
+      allow get: if isValidId(riderId) && isSignedIn() && (
+        isAdmin() ||
+        (isEmailVerified() && (existing().uid == request.auth.uid || existing().email == userEmailLower()))
+      );
+
+      allow list: if isSignedIn() && (
+        isAdminList() ||
+        (isEmailVerified() && resource.data.email == userEmailLower())
+      );
+
+      allow create: if isAdmin() &&
+        isValidId(riderId) &&
+        isValidRider(incoming()) &&
+        incoming().keys().hasAll([
+          'name', 'phone', 'email', 'vehicleInfo', 'active',
+          'sharingLocation', 'uid', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'name', 'phone', 'email', 'vehicleInfo', 'active',
+          'sharingLocation', 'uid', 'lat', 'lng', 'locationUpdatedAt', 'createdAt', 'updatedAt'
+        ]);
+
+      allow update: if isSignedIn() &&
+        isValidId(riderId) &&
+        isValidRider(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          isAdmin() ||
+          (
+            isEmailVerified() &&
+            existing().active == true &&
+            existing().email == userEmailLower() &&
+            incoming().email == existing().email &&
+            incoming().name == existing().name &&
+            incoming().phone == existing().phone &&
+            incoming().vehicleInfo == existing().vehicleInfo &&
+            incoming().active == existing().active &&
+            (
+              (existing().uid == '' &&
+               incoming().uid == request.auth.uid &&
+               incoming().diff(existing()).affectedKeys().hasOnly(['uid', 'updatedAt'])) ||
+              (incoming().uid == existing().uid &&
+               incoming().diff(existing()).affectedKeys().hasOnly(['lat', 'lng', 'sharingLocation', 'locationUpdatedAt', 'updatedAt']))
+            )
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(riderId);
+
+      // Private order assignments under /riders/{riderId}/dispatches/{orderId}
+      match /dispatches/{orderId} {
+        allow get: if isValidId(riderId) && isValidId(orderId) && isSignedIn() && (
+          isAdmin() ||
+          (isEmailVerified() && existing().riderEmail == userEmailLower())
+        );
+
+        allow list: if isValidId(riderId) && isSignedIn() && (
+          isAdminList() ||
+          (isEmailVerified() && resource.data.riderEmail == userEmailLower())
+        );
+
+        allow create, update: if isAdmin() &&
+          isValidId(riderId) &&
+          isValidId(orderId) &&
+          isValidRiderDispatch(incoming(), riderId, orderId) &&
+          incoming().keys().hasAll(['orderId', 'riderId', 'riderEmail', 'orderNumber', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['orderId', 'riderId', 'riderEmail', 'orderNumber', 'createdAt', 'updatedAt']);
+
+        allow delete: if isAdmin() && isValidId(riderId) && isValidId(orderId);
+      }
+    }
+
+    match /rider_users/{uid} {
+      allow get: if isValidId(uid) && isSignedIn() && (isAdmin() || request.auth.uid == uid);
+      allow list: if isAdminList();
+      allow create: if isEmailVerified() &&
+        isValidId(uid) &&
+        request.auth.uid == uid &&
+        isValidRiderUser(incoming()) &&
+        incoming().uid == uid &&
+        incoming().email == userEmailLower() &&
+        incoming().keys().hasAll(['uid', 'riderId', 'email', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['uid', 'riderId', 'email', 'createdAt', 'updatedAt']) &&
+        exists(/databases/$(database)/documents/riders/$(incoming().riderId)) &&
+        get(/databases/$(database)/documents/riders/$(incoming().riderId)).data.email == userEmailLower() &&
+        get(/databases/$(database)/documents/riders/$(incoming().riderId)).data.active == true;
+      allow update: if isValidId(uid) && isValidRiderUser(incoming()) && (
+        isAdmin() ||
+        (isEmailVerified() && request.auth.uid == uid &&
+         incoming().uid == existing().uid &&
+         incoming().riderId == existing().riderId &&
+         incoming().email == existing().email &&
+         incoming().createdAt == existing().createdAt &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['updatedAt']))
+      );
+      allow delete: if isAdmin() && isValidId(uid);
+    }
+
+    match /settings/{configId} {
+      allow get: if isSignedIn() && configId == 'config';
+      allow list: if false;
+      allow create, update: if isAdmin() &&
+        configId == 'config' &&
+        isValidSettings(incoming()) &&
+        incoming().keys().hasAll(['deliveryChargePkr', 'expressNote', 'whatsappNumber', 'paymentMethods', 'updatedBy', 'updatedAt']) &&
+        incoming().keys().hasOnly(['deliveryChargePkr', 'expressNote', 'whatsappNumber', 'paymentMethods', 'updatedBy', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && isSignedIn() && (isAdmin() || request.auth.uid == uid);
+      allow list: if isAdminList();
+      allow create: if isAdmin() &&
+        isValidId(uid) &&
+        isValidAdmin(incoming()) &&
+        incoming().keys().hasAll(['uid', 'email', 'addedBy', 'createdAt']) &&
+        incoming().keys().hasOnly(['uid', 'email', 'addedBy', 'createdAt']);
+      allow update: if isAdmin() && isValidId(uid) && isValidAdmin(incoming()) && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(uid);
+    }
+  }
+}
