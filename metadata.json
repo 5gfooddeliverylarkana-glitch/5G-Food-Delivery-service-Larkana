@@ -1,6 +1,6 @@
 {
-  "name": "5G Delivery",
-  "description": "5G Food Delivery Service – Larkana with Customer, Rider, and Admin panels, live GPS tracking, WhatsApp order dispatch, and real-time Firestore sync.",
+  "name": "5G Food Delivery Service Larkana",
+  "description": "5G Food Delivery Service Larkana — food, grocery, pharmacy, and parcel delivery across Larkana.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

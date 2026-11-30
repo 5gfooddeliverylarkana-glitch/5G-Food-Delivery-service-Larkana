@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "5G Delivery"
+rootProject.name = "5G Larkana"
 
 include(":app")
