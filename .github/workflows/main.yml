@@ -32,6 +32,3 @@ jobs:
         with:
           name: 5G-Food-Delivery-APK
           path: app/build/outputs/apk/debug/*.apk
-        with:
-          name: 5G-Food-Delivery-APK
-          path: app/build/outputs/apk/debug/*.apk
